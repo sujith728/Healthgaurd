@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HealthGuard AI — Prototype Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div>
+        <h1>HealthGuard AI</h1>
+        <p class="subtitle">Software-only educational prototype — vital-sign demo &amp; YOLO pose review</p>
+      </div>
+      <div class="topbar-actions">
+      <button id="seedBtn" class="btn btn-secondary">⚡ Load Demo Patients</button>      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="safety-banner" role="alert">
+      <strong>Prototype Safety Notice:</strong> Not a medical device. Do not use in real ICU workflows or for clinical decisions.
+      Vital signs are manually entered/simulated, thresholds are illustrative only, and the AI posture check only flags a possible near-horizontal torso (not a fall diagnosis).
+    </section>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Summary Stats -->
+    <section class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-label">Registered Patients</span>
+        <strong class="stat-value" id="patientCount">{{ patient_count }}</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Recorded Alerts / Events</span>
+        <strong class="stat-value" id="alertCount">{{ alert_count }}</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Demo Thresholds (Illustrative)</span>
+        <span class="stat-note">HR 50–120 · SpO2 ≥ 92% · Temp ≤ 100.4°F · BP 90–160 / ≤ 100</span>
+      </div>
+    </section>
+
+    <!-- Main Two-Column Controls -->
+    <section class="main-grid">
+      <!-- Health Readings Card -->
+      <article class="card">
+        <div class="card-header">
+          <h2>Health Readings (Manual / Simulated)</h2>
+          <div class="quick-fill">
+            <button type="button" class="btn btn-ghost btn-sm" id="fillNormalBtn">Sample Normal</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="fillAlertBtn">Sample Alert</button>
+          </div>
+        </div>
+        <form id="readingForm" class="form-grid">
+          <div class="form-group full-width">
+            <label for="readingPatient">Patient</label>
+            <select id="readingPatient" name="patient_code" required>
+              <option value="">-- Select a registered patient --</option>
+              {% for p in patients %}
+              <option value="{{ p.patient_code }}">{{ p.patient_code }} — {{ p.name }} ({{ p.ward or 'General' }})</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="heart_rate">Heart Rate (bpm)</label>
+            <input id="heart_rate" name="heart_rate" type="number" step="0.1" placeholder="e.g. 78" />
+          </div>
+          <div class="form-group">
+            <label for="spo2">SpO2 (%)</label>
+            <input id="spo2" name="spo2" type="number" step="0.1" placeholder="e.g. 98" />
+          </div>
+          <div class="form-group">
+            <label for="systolic">Systolic BP (mmHg)</label>
+            <input id="systolic" name="systolic" type="number" step="0.1" placeholder="e.g. 120" />
+          </div>
+          <div class="form-group">
+            <label for="diastolic">Diastolic BP (mmHg)</label>
+            <input id="diastolic" name="diastolic" type="number" step="0.1" placeholder="e.g. 80" />
+          </div>
+          <div class="form-group full-width">
+            <label for="temperature">Temperature (°F)</label>
+            <input id="temperature" name="temperature" type="number" step="0.1" placeholder="e.g. 98.6" />
+          </div>
+
+          <div class="form-actions full-width">
+            <button type="submit" class="btn btn-primary">Save Health Reading</button>
+          </div>
+        </form>
+        <div id="readingResult" class="status-box hidden"></div>
+      </article>
+
+      <!-- AI Camera Monitoring Card -->
+      <article class="card">
+        <div class="card-header">
+          <h2>AI Camera Monitoring (YOLO Pose)</h2>
+        </div>
+
+        <div class="form-group">
+          <label for="cameraPatient">Monitored Patient</label>
+          <select id="cameraPatient">
+            <option value="">-- Select a registered patient --</option>
+            {% for p in patients %}
+            <option value="{{ p.patient_code }}">{{ p.patient_code }} — {{ p.name }} ({{ p.ward or 'General' }})</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="webcam-box">
+          <video id="webcamVideo" autoplay playsinline muted></video>
+          <canvas id="captureCanvas" class="hidden"></canvas>
+          <div class="webcam-controls">
+            <button id="startWebcamBtn" type="button" class="btn btn-primary">Start Webcam</button>
+            <button id="stopWebcamBtn" type="button" class="btn btn-secondary" disabled>Stop Webcam</button>
+          </div>
+          <div id="webcamStatus" class="status-box">Webcam idle. Select a patient and click Start Webcam.</div>
+        </div>
+
+        <hr class="divider" />
+
+        <form id="videoUploadForm" class="upload-box">
+          <label for="videoFile">Or upload a consented sample video (.mp4, .avi, .mov, .mkv, .webm)</label>
+          <div class="upload-row">
+            <input id="videoFile" name="video" type="file" accept=".mp4,.avi,.mov,.mkv,.webm,video/*" />
+            <button id="analyzeVideoBtn" type="submit" class="btn btn-secondary">Analyze Video</button>
+          </div>
+        </form>
+        <div id="videoResult" class="status-box hidden"></div>
+      </article>
+    </section>
+
+    <!-- Data Tables -->
+    <section class="main-grid">
+      <!-- Latest Readings -->
+      <article class="card">
+        <div class="card-header">
+          <h2>Latest Patient Readings</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Patient</th>
+                <th>HR</th>
+                <th>BP</th>
+                <th>Temp</th>
+                <th>SpO2</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if readings %}
+                {% for r in readings %}
+                <tr>
+                  <td><button class="link-btn inspect-patient" data-code="{{ r.patient_code }}">{{ r.patient_code }}</button></td>
+                  <td>{{ r.heart_rate if r.heart_rate is not none else '—' }}</td>
+                  <td>
+                    {% if r.systolic is not none or r.diastolic is not none %}
+                      {{ r.systolic if r.systolic is not none else '—' }}/{{ r.diastolic if r.diastolic is not none else '—' }}
+                    {% else %}—{% endif %}
+                  </td>
+                  <td>{{ r.temperature if r.temperature is not none else '—' }}</td>
+                  <td>{{ r.spo2 if r.spo2 is not none else '—' }}</td>
+                  <td>
+                    <span class="badge {{ 'badge-alert' if r.status == 'ALERT' else 'badge-ok' }}">
+                      {{ r.status }}
+                    </span>
+                  </td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr><td colspan="6" class="empty">No readings recorded yet.</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- Recent Alerts -->
+      <article class="card">
+        <div class="card-header">
+          <h2>Recent Alerts &amp; Events</h2>
+        </div>
+        <ul class="event-list">
+          {% if events %}
+            {% for e in events %}
+            <li class="event-item">
+              <div class="event-top">
+                <button class="link-btn inspect-patient" data-code="{{ e.patient_code }}">{{ e.patient_code }}</button>
+                <span class="event-time">{{ e.created_at }}</span>
+              </div>
+              <div class="event-type">{{ e.event_type }}</div>
+              {% if e.details %}
+              <div class="event-details">{{ e.details }}</div>
+              {% endif %}
+            </li>
+            {% endfor %}
+          {% else %}
+            <li class="empty">No alerts recorded yet.</li>
+          {% endif %}
+        </ul>
+      </article>
+    </section>
+
+    <!-- Registered Patients Table -->
+    <section class="card">
+      <div class="card-header">
+        <h2>Registered Patients</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Patient ID</th>
+              <th>Name</th>
+              <th>Age</th>
+              <th>Ward</th>
+              <th>Doctor Email</th>
+              <th>Registered</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% if patients %}
+              {% for p in patients %}
+              <tr>
+                <td><button class="link-btn inspect-patient" data-code="{{ p.patient_code }}">{{ p.patient_code }}</button></td>
+                <td>{{ p.name }}</td>
+                <td>{{ p.age if p.age is not none else '—' }}</td>
+                <td>{{ p.ward or 'General' }}</td>
+                <td>{{ p.doctor_email or '—' }}</td>
+                <td>{{ p.created_at }}</td>
+              </tr>
+              {% endfor %}
+            {% else %}
+              <tr><td colspan="6" class="empty">No patients registered yet. Click "Register Patient" to add PT-1001.</td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Register Patient Modal -->
+  <div id="registerModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="registerModalTitle">
+    <div class="modal-backdrop" data-close-modal="registerModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="registerModalTitle">Register Patient</h2>
+        <button type="button" class="close-btn" data-close-modal="registerModal">&times;</button>
+      </div>
+      <form id="registerForm" class="form-grid">
+        <div class="form-group">
+          <label for="patient_code">Patient ID *</label>
+          <input id="patient_code" name="patient_code" type="text" placeholder="PT-1001" required />
+        </div>
+        <div class="form-group">
+          <label for="name">Full Name *</label>
+          <input id="name" name="name" type="text" placeholder="Demo Patient" required />
+        </div>
+        <div class="form-group">
+          <label for="age">Age</label>
+          <input id="age" name="age" type="number" min="0" max="130" placeholder="45" />
+        </div>
+        <div class="form-group">
+          <label for="ward">Ward</label>
+          <input id="ward" name="ward" type="text" value="ICU" placeholder="ICU" />
+        </div>
+        <div class="form-group full-width">
+          <label for="doctor_email">Doctor Email (for optional SMTP alerts)</label>
+          <input id="doctor_email" name="doctor_email" type="email" placeholder="doctor@example.com" />
+        </div>
+        <div class="form-actions full-width">
+          <button type="button" class="btn btn-ghost" data-close-modal="registerModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Patient</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Patient Detail Modal -->
+  <div id="patientModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="patientModalTitle">
+    <div class="modal-backdrop" data-close-modal="patientModal"></div>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="patientModalTitle">Patient Details</h2>
+        <button type="button" class="close-btn" data-close-modal="patientModal">&times;</button>
+      </div>
+      <div id="patientModalBody">Loading...</div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

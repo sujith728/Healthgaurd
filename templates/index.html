@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HealthGuard AI — ICU & Paralysis Patient Command Center</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=8) }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="pulse-dot"></div>
+      <div>
+        <h1>HealthGuard AI</h1>
+        <p>Software-Based ICU &amp; Paralysis Patient Monitoring Prototype</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="soundToggleBtn" class="btn btn-secondary">🔊 Siren: ON</button>
+      <button id="openRegisterBtn" class="btn btn-primary">+ Register Patient</button>
+    </div>
+  </header>
+
+  <div class="disclaimer-bar">
+    ⚠️ <strong>Hackathon Software Prototype:</strong> Vital signs are simulated/manually entered. AI posture &amp; inactivity flags require visual nurse verification. Not a clinical medical device.
+  </div>
+
+  <main class="container">
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Monitored Patients</span>
+        <strong id="kpiTotal" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-ok">
+        <span class="kpi-label">Stable / Demo Normal</span>
+        <strong id="kpiNormal" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-danger">
+        <span class="kpi-label">Patients in Alert State</span>
+        <strong id="kpiAlertPatients" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-warn">
+        <span class="kpi-label">Unverified Alerts</span>
+        <strong id="kpiUnack" class="kpi-value">0</strong>
+      </div>
+    </section>
+
+    <section class="main-grid">
+      <div class="col-left">
+        <div class="card">
+          <div class="card-header">
+            <h2>🏥 Patient Ward Roster</h2>
+            <span class="hint">Click a patient to monitor</span>
+          </div>
+          <div id="patientRoster" class="roster-grid">
+            <p class="empty-msg">No patients registered yet. Click <strong>+ Register Patient</strong> to add a patient.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>⌚ Virtual Smart Watch &amp; Vitals</h2>
+              <p id="selectedPatientLabel" class="subtext">Select a patient above</p>
+            </div>
+            <div class="watch-controls">
+              <button id="watchToggleBtn" class="btn btn-accent" disabled>▶ Start Virtual Watch</button>
+              <button id="crashSimBtn" class="btn btn-danger" disabled>🚨 Simulate Emergency</button>
+            </div>
+          </div>
+
+          <div class="vitals-display">
+            <div class="vital-box">
+              <span>Heart Rate</span>
+              <strong id="dispHr">--</strong>
+              <small>BPM (50–120)</small>
+            </div>
+            <div class="vital-box">
+              <span>Blood Pressure</span>
+              <strong id="dispBp">--/--</strong>
+              <small>mmHg</small>
+            </div>
+            <div class="vital-box">
+              <span>Temperature</span>
+              <strong id="dispTemp">--</strong>
+              <small>°F (&le; 100.4)</small>
+            </div>
+            <div class="vital-box">
+              <span>SpO2</span>
+              <strong id="dispSpo2">--</strong>
+              <small>% (&ge; 92%)</small>
+            </div>
+          </div>
+
+          <div class="chart-wrap">
+            <canvas id="vitalsChart" height="110"></canvas>
+          </div>
+
+          <details class="manual-entry">
+            <summary>✍️ Manual Vital Entry (Override / Demo Testing)</summary>
+            <form id="readingForm" class="form-grid">
+              <input type="number" step="1" name="heart_rate" placeholder="Heart Rate (e.g. 78)" required />
+              <input type="number" step="1" name="systolic" placeholder="Systolic BP (e.g. 120)" required />
+              <input type="number" step="1" name="diastolic" placeholder="Diastolic BP (e.g. 80)" required />
+              <input type="number" step="0.1" name="temperature" placeholder="Temp °F (e.g. 98.6)" required />
+              <input type="number" step="1" name="spo2" placeholder="SpO2 % (e.g. 98)" required />
+              <button type="submit" class="btn btn-primary">Save Reading</button>
+            </form>
+          </details>
+        </div>
+      </div>
+
+      <div class="col-right">
+        <div class="card">
+          <div class="card-header">
+            <h2>📹 AI Pose &amp; Inactivity Camera</h2>
+            <span id="aiBadge" class="badge badge-idle">Idle</span>
+          </div>
+
+          <div class="camera-stage">
+            <div class="cam-box">
+              <span class="cam-tag">Live Webcam Input</span>
+              <video id="webcamVideo" autoplay playsinline muted></video>
+              <canvas id="captureCanvas" hidden></canvas>
+            </div>
+            <div class="cam-box">
+              <span class="cam-tag">YOLO11 Pose Skeleton Output</span>
+              <img id="aiPreviewImg" alt="AI skeleton preview will appear here" />
+            </div>
+          </div>
+
+          <div class="camera-actions">
+            <button id="startCamBtn" class="btn btn-primary">📷 Start AI Webcam</button>
+            <button id="stopCamBtn" class="btn btn-secondary" disabled>⏹ Stop Webcam</button>
+            <label class="auto-stop-toggle"><input type="checkbox" id="autoStopOnAlert" checked /> Auto-stop &amp; save video on alert</label>
+          </div>
+
+          <p id="aiStatusText" class="ai-status">Select a patient and click Start AI Webcam to monitor &amp; record.</p>
+          <section class="recordings-section">
+            <h3>🎞️ Saved Webcam Recordings</h3>
+            <div id="recordingsList" class="recordings-list"></div>
+            <video id="playbackVideo" controls class="hidden"></video>
+          </section>
+        </div>
+
+        <div class="card alerts-card">
+          <div class="card-header">
+            <div class="alert-header-actions">
+              <h2>🚨 Emergency Alert Feed</h2>
+              <button id="clearVerifiedBtn" class="btn btn-secondary btn-sm">Clear Verified</button>
+              <button id="clearAllAlertsBtn" class="btn btn-danger btn-sm">Clear All</button>
+            </div>
+            <span class="hint">Auto-updates + Email SMTP</span>
+          </div>
+          <div id="alertFeed" class="alert-feed">
+            <p class="empty-msg">No alerts recorded yet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="registerModal" class="modal hidden">
+    <div class="modal-content card">
+      <div class="card-header">
+        <h2>Register New Patient</h2>
+        <button id="closeRegisterBtn" class="btn btn-secondary">✕</button>
+      </div>
+      <form id="registerForm" class="modal-form">
+        <label>Unique Patient ID
+          <input type="text" name="patient_code" placeholder="PT-1004" required />
+        </label>
+        <label>Patient Name
+          <input type="text" name="name" placeholder="Karthik Raj" required />
+        </label>
+        <div class="two-col">
+          <label>Age
+            <input type="number" name="age" placeholder="55" />
+          </label>
+          <label>Ward
+            <select name="ward">
+              <option value="ICU Ward">ICU Ward</option>
+              <option value="Paralysis Ward">Paralysis Ward</option>
+              <option value="Recovery Ward">Recovery Ward</option>
+            </select>
+          </label>
+        </div>
+        <div class="two-col">
+          <label>Bed Number
+            <input type="text" name="bed_number" placeholder="e.g. Bed 01" />
+          </label>
+          <label>Doctor / Nurse Name
+            <input type="text" name="doctor_name" placeholder="e.g. Dr. Priya / Nurse Arun" />
+          </label>
+        </div>
+        <label>Doctor / Nurse Alert Email (optional)
+          <input type="email" name="doctor_email" placeholder="doctor@example.com" />
+        </label>
+        <button type="submit" class="btn btn-primary">Create Patient Profile</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="{{ url_for('static', filename='app.js', v=8) }}"></script>
+</body>
+</html>
